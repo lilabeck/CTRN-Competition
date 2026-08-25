@@ -31,32 +31,50 @@ overstory.summary <- ov%>%
   summarize(bapa = sum(ba*ef),tpa = sum(ef),qmd = qmd(bapa,tpa),RD = bapa/sqrt(qmd),
             CCF = (sum((((crown.width/2)^2)*3.14)*ef))/43560)
 
-#calculate inter-tree distance (test just one plot)
+#calculate inter-tree distance of AS 2
 names(locs)
 ex <- locs
-ex <- dplyr::filter(locs,SITEid=="KI",PLOTid=="5")
+ex <- dplyr::filter(locs,SITEid=="AS",PLOTid=="2")
 ex[is.na(ex)] <- 0
 ex<- dplyr::filter(ex,DIST>0)
-ki <- ex
-ki <- ki%>%
+as <- ex
+as <- as%>%
   mutate(k=1)
-ki <- ki%>% 
-  full_join(ki, by = "k") %>% 
+as <- as%>% 
+  full_join(as, by = "k") %>% 
   #filter(TREE.x != TREE.y) %>%
   mutate(dist = sqrt((X.x - X.y)^2 + (Y.x - Y.y)^2)) %>%
   select(-k)
-new.df <- data.frame(SITEid=ki$SITEid.x,PLOTid=ki$PLOTid.x,focal.tree=ki$TREE.x,competitor.tree=ki$TREE.y,distance=ki$dist)
-new.df <- arrange(new.df,SITEid,PLOTid,focal.tree,competitor.tree)
-new.df <- dplyr::filter(new.df,distance>0)
-plot(density(new.df$distance))
+new.df.as <- data.frame(SITEid=as$SITEid.x,PLOTid=as$PLOTid.x,focal.tree=as$TREE.x,competitor.tree=as$TREE.y,distance=as$dist)
+new.df.as <- arrange(new.df.as,SITEid,PLOTid,focal.tree,competitor.tree)
+new.df.as <- dplyr::filter(new.df.as,distance>0)
+plot(density(new.df.as$distance))
 
 #try using heygi
 ov18<-filter(ov, YEAR==2018)
 ov18$DBH.comp<-ov18$DBH
+new.df2.as<-rename(new.df.as, TREE = focal.tree)
 ov18$competitor.tree<-ov18$TREE
 comp<-ov18[,c(1,2,14,15)]
-new.df2<-rename(new.df, TREE = focal.tree)
-ctrn_join<-left_join(new.df2,ov18)
-ctrn_join2<-left_join(ctrn_join,comp)
+ov18<-ov18[,c(1:13)]
+ctrn_join<-left_join(new.df2.as,ov18)
+alder<-left_join(ctrn_join,comp)
 
-ctrn_join2$heygi<-hegyi.index(DBH = ctrn_join2$DBH, dbhi = ctrn_join2$DBH.comp, distance = ctrn_join2$distance)
+alder$heygi<-hegyi.index(DBH = alder$DBH, dbhi = alder$DBH.comp, distance = alder$distance)
+
+#now try writing a for loop for cycling through heygi
+ov$uid<-paste0(ov$SITEid,".",ov$PLOTid, ".", ov$TREE, ".", ov$YEAR)
+treelist<-unique(ov$uid)
+
+for(i in treelist)
+{
+  hegyi.index(DBH = ov$DBH, ov$)
+}
+
+
+#try basal area larger
+ov$uid<-paste0(ov$SITEid,"-",ov$PLOTid)
+ov.tpa<-left_join(ov, overstory.summary)
+ov.tpa$BAL<-basal.area.larger(uid = ov.tpa$uid, dbh = ov.tpa$DBH, tpa = ov.tpa$tpa)
+
+#try glover and hool or braathe
