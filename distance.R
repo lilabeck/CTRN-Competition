@@ -10,9 +10,9 @@ results <- vector("list", length(standlist)) #give the results a place to go
 
 for (j in seq_along(standlist)) {
   
-  i <- standlist[j]
+  i <- standlist[j] #each unique observation in standlist gets selected to be i
   
-  ex <- subset(control, uid == i)
+  ex <- subset(control, uid == i) #subset the dataframe
   ex[is.na(ex)] <- 0
   ex <- filter(ex, DIST > 0) %>%
     mutate(k = 1)
@@ -24,7 +24,7 @@ for (j in seq_along(standlist)) {
     ) %>%
     select(-k)
   
-  results[[j]] <- ex %>%
+  results[[j]] <- ex %>% #save the results into the results vector that has already been created
     transmute(
       SITEid = SITEid.x,
       PLOTid = PLOTid.x,
@@ -36,6 +36,6 @@ for (j in seq_along(standlist)) {
     arrange(SITEid, PLOTid, focal.tree, competitor.tree)
 }
 
-new.df<-bind_rows(results)
+new.df<-bind_rows(results) #bind all results into dataframe
 
 unique(new.df$SITEid)

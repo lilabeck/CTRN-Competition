@@ -31,45 +31,39 @@ overstory.summary <- ov%>%
   summarize(bapa = sum(ba*ef),tpa = sum(ef),qmd = qmd(bapa,tpa),RD = bapa/sqrt(qmd),
             CCF = (sum((((crown.width/2)^2)*3.14)*ef))/43560)
 
-#calculate inter-tree distance of AS 2
-names(locs)
-ex <- locs
-ex <- dplyr::filter(locs,SITEid=="AS",PLOTid=="2")
-ex[is.na(ex)] <- 0
-ex<- dplyr::filter(ex,DIST>0)
-as <- ex
-as <- as%>%
-  mutate(k=1)
-as <- as%>% 
-  full_join(as, by = "k") %>% 
-  #filter(TREE.x != TREE.y) %>%
-  mutate(dist = sqrt((X.x - X.y)^2 + (Y.x - Y.y)^2)) %>%
-  select(-k)
-new.df.as <- data.frame(SITEid=as$SITEid.x,PLOTid=as$PLOTid.x,focal.tree=as$TREE.x,competitor.tree=as$TREE.y,distance=as$dist)
-new.df.as <- arrange(new.df.as,SITEid,PLOTid,focal.tree,competitor.tree)
-new.df.as <- dplyr::filter(new.df.as,distance>0)
-plot(density(new.df.as$distance))
+ov$uid<-paste0(ov$SITEid,".",ov$PLOTid, ".", ov$YEAR)
+ov$filter<-paste0(ov$SITEid,".",ov$PLOTid)
 
-#try using heygi
-ov18<-filter(ov, YEAR==2018)
-ov18$DBH.comp<-ov18$DBH
-new.df2.as<-rename(new.df.as, TREE = focal.tree)
-ov18$competitor.tree<-ov18$TREE
-comp<-ov18[,c(1,2,14,15)]
-ov18<-ov18[,c(1:13)]
-ctrn_join<-left_join(new.df2.as,ov18)
-alder<-left_join(ctrn_join,comp)
+control<-filter(ov, filter=="AS.2"|filter=="DR.5"|filter=="GR.4"|filter=="HR.2"|filter=="KI.5"|filter=="LM.2"|filter=="LT.4"|
+                  filter=="PA.5"|filter=="PE.1"|filter=="RC.7"|filter=="RR.3"|filter=="SA.1"|filter=="SC.1"|filter=="SR.1"|filter=="WB.4")
 
-alder$heygi<-hegyi.index(DBH = alder$DBH, dbhi = alder$DBH.comp, distance = alder$distance)
+#prep for heygi
+control$DBH.comp<-control$DBH #make a comp dbh variable
+new.df<-rename(new.df, TREE = focal.tree) #rename focal tree for join
+control$competitor.tree<-control$TREE 
+comp<-ov[,c(1,2,14,15,16)] #comp dataframe
+ov2<-ov[,c(1,2,3,5,16)] #focal tree df
+ctrn_join<-left_join(new.df,ov2) 
+big.df<-left_join(ctrn_join,comp)
 
-#now try writing a for loop for cycling through heygi
-ov$uid<-paste0(ov$SITEid,".",ov$PLOTid, ".", ov$TREE, ".", ov$YEAR)
-treelist<-unique(ov$uid)
+heygi.list<-unique(big.df$uid) #make list of uid values
 
-for(i in treelist)
-{
-  hegyi.index(DBH = ov$DBH, ov$)
+results.heygi <- vector("list", length(heygi.list)) #make place for results to go
+
+for (j in seq_along(heygi.list)) {
+  
+  i <- heygi.list[j]
+  
+  sub <- subset(big.df, uid == i) #subset dataset
+  
+  results.heygi[[j]] <- sub %>% #save the results into the results vector that has already been created
+    mutate(
+      heygi = hegyi.index(DBH = sub$DBH, dbhi = sub$DBH.comp, distance = sub$distance)
+    )
+
 }
+
+heygi.df<-bind_rows(results.heygi)
 
 
 #try basal area larger
