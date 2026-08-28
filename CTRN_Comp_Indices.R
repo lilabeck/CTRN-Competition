@@ -71,4 +71,5 @@ ov$uid<-paste0(ov$SITEid,"-",ov$PLOTid)
 ov.tpa<-left_join(ov, overstory.summary)
 ov.tpa$BAL<-basal.area.larger(uid = ov.tpa$uid, dbh = ov.tpa$DBH, tpa = ov.tpa$tpa)
 
-#try glover and hool or braathe
+#try glover and hool 
+ov.tpa$hool<-glover.hool.index(DBH = ov.tpa$DBH, qmd = ov.tpa$qmd)
