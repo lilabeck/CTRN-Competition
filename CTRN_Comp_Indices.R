@@ -73,3 +73,83 @@ ov.tpa$BAL<-basal.area.larger(uid = ov.tpa$uid, dbh = ov.tpa$DBH, tpa = ov.tpa$t
 
 #try glover and hool 
 ov.tpa$hool<-glover.hool.index(DBH = ov.tpa$DBH, qmd = ov.tpa$qmd)
+
+#calculate crown overlap 
+control$MCW.focal<-MCW(SPP = control$SPP, DBH = control$DBH)
+control$MCW.comp<-MCW(SPP = control$SPP, DBH = control$DBH.comp) #calculate crown width
+control$CR.focal <- control$MCW.focal/2 #use crown width to estimate crown radius
+control$CR.comp <- control$MCW.comp/2
+
+comp<-control[,c(1,2,14,15,16,19,21)] #comp dataframe
+focal<-control[,c(1,2,3,5,16,18,20)] #focal tree df
+
+join1<-left_join(new.df, comp)
+join2<-left_join(join1,focal)
+
+#crown overlap
+join2$overlap<-crown.overlap(crownradi = join2$CR.comp, crownradj = join2$CR.focal, 
+                             distance = join2$distance) #issues need to debug maybe try a loop if this isn't the best way to do it
+
+overlap.list<-unique(join2$uid)
+
+results.overlap <- vector("list", length(overlap.list)) #make place for results to go
+
+for (j in seq_along(overlap.list)) {
+  
+  i <- overlap.list[j]
+  
+  sub <- subset(join2, uid == i) #subset dataset
+  
+  results.overlap[[j]] <- sub %>% #save the results into the results vector that has already been created
+    mutate(
+      overlap = crown.overlap(crownradi = sub$CR.comp, crownradj = sub$CR.focal, distance = sub$distance)
+    )
+  
+}
+
+overlap.df<-bind_rows(results.overlap)
+
+
+#Rouvinens
+
+Rouvinen1<-function (dbhi, distance) 
+{
+  R1 = atan(dbhi/distance)
+  return(R1)
+}
+
+
+Rouvinen2<-function(dbhi, dbhj, distance)
+{
+  R2 = (dbhi/dbhj)*atan(dbhi/distance)
+  return(R2)
+}
+
+Rouvinen3<-function(heighti, distance)
+{
+  R3 = atan(heighti/distance)
+  return(R3)
+}
+
+Rouvinen4<-function(heighti, heightj, distance)
+{
+  R4 = (heighti/heightj)*atan(heighti/distance)
+  return(R4)
+}
+
+Rouvinen <- function(dbhi, dbhij, heighti, heightj, distance, type)
+{
+  if (type == "R1"){
+    Rouvinen = atan(dbhi/distance)
+  }
+  if(type == "R2"){
+    Rouvinen = (dbhi/dbhj)*atan(dbhi/distance)
+  }
+  if(type == "R3"){
+    Rouvinen = atan(heighti/distance)
+  }
+  if(type == "R4"){
+    Rouvinen = (heighti/heightj)*atan(heighti/distance)
+  }
+  return(Rouvinen)
+}
