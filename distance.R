@@ -39,3 +39,5 @@ for (j in seq_along(standlist)) {
 new.df<-bind_rows(results) #bind all results into dataframe
 
 unique(new.df$SITEid)
+
+write.csv(new.df, "CTRN_distance.csv")

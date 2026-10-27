@@ -4,10 +4,12 @@
 library(dplyr)
 library(MEForLab)
 library(nlme)
+library(tidyr)
 
 #load in data
 trees <- read.csv("Trees2023.csv")
 locs <- read.csv("Tree_locations_species.csv")
+new.df<-read.csv("CTRN_distance.csv")[,c(2:6)]
 tree_species <- locs[c(1:3,6)]
 over <- left_join(trees, tree_species)
 overstory <- over[c(2:9,27)]
@@ -41,8 +43,10 @@ control<-filter(ov, filter=="AS.2"|filter=="DR.5"|filter=="GR.4"|filter=="HR.2"|
 control$DBH.comp<-control$DBH #make a comp dbh variable
 new.df<-rename(new.df, TREE = focal.tree) #rename focal tree for join
 control$competitor.tree<-control$TREE 
-comp<-ov[,c(1,2,14,15,16)] #comp dataframe
-ov2<-ov[,c(1,2,3,5,16)] #focal tree df
+comp<-ov[,c(1,2,3,5,9,14)]#comp dataframe
+comp<-rename(comp, comp.DBH = DBH)
+comp<-rename(comp,comp.SPP = SPP)
+ov2<-ov[,c(1,2,3,5,9,15)] #focal tree df
 ctrn_join<-left_join(new.df,ov2) 
 big.df<-left_join(ctrn_join,comp)
 
@@ -75,69 +79,43 @@ ov.tpa$BAL<-basal.area.larger(uid = ov.tpa$uid, dbh = ov.tpa$DBH, tpa = ov.tpa$t
 ov.tpa$hool<-glover.hool.index(DBH = ov.tpa$DBH, qmd = ov.tpa$qmd)
 
 #calculate crown overlap 
-control$MCW.focal<-MCW(SPP = control$SPP, DBH = control$DBH)
-control$MCW.comp<-MCW(SPP = control$SPP, DBH = control$DBH.comp) #calculate crown width
-control$CR.focal <- control$MCW.focal/2 #use crown width to estimate crown radius
-control$CR.comp <- control$MCW.comp/2
+big.df$MCW.focal<-MCW(SPP = big.df$SPP, DBH = big.df$DBH)
+big.df$MCW.comp<-MCW(SPP = big.df$comp.SPP, DBH = big.df$comp.DBH) #calculate crown width
+big.df$CR.focal <- big.df$MCW.focal/2 #use crown width to estimate crown radius
+big.df$CR.comp <- big.df$MCW.comp/2
 
-comp<-control[,c(1,2,14,15,16,19,21)] #comp dataframe
-focal<-control[,c(1,2,3,5,16,18,20)] #focal tree df
+big.df$overlap<-crown.overlap(crownradi = big.df$CR.comp,
+                               crownradj = big.df$CR.focal,
+                               distance = big.df$distance)
 
-join1<-left_join(new.df, comp)
-join2<-left_join(join1,focal)
 
-#crown overlap
-join2$overlap<-crown.overlap(crownradi = join2$CR.comp, crownradj = join2$CR.focal, 
-                             distance = join2$distance) #issues need to debug maybe try a loop if this isn't the best way to do it
 
-overlap.list<-unique(join2$uid)
+#test crown overlap on a smaller dataset
+smaller<-filter(big.df, SITEid=="KI")
+smaller$CR.focal <- smaller$MCW.focal/2 #use crown width to estimate crown radius
+smaller$CR.comp <- smaller$MCW.comp/2
 
-results.overlap <- vector("list", length(overlap.list)) #make place for results to go
-
-for (j in seq_along(overlap.list)) {
-  
-  i <- overlap.list[j]
-  
-  sub <- subset(join2, uid == i) #subset dataset
-  
-  results.overlap[[j]] <- sub %>% #save the results into the results vector that has already been created
-    mutate(
-      overlap = crown.overlap(crownradi = sub$CR.comp, crownradj = sub$CR.focal, distance = sub$distance)
-    )
-  
-}
-
-overlap.df<-bind_rows(results.overlap)
-
+smaller$overlap<-crown.overlap(crownradi = smaller$CR.comp,
+                               crownradj = smaller$CR.focal,
+                               distance = smaller$distance)
 
 #Rouvinens
 
-Rouvinen1<-function (dbhi, distance) 
-{
-  R1 = atan(dbhi/distance)
-  return(R1)
-}
+#could add in defaults
 
+#add heights to dataset
+ov$uid<-paste0(ov$SITEid,".",ov$PLOTid, ".", ov$YEAR)
+ov<-filter(ov, SITEid=="KI")
+ov$focal.ht<-ov$ht.fit
+ov$competitor.tree<-ov$TREE
+ov$comp.ht<-ov$ht.fit
+ov.comp<-ov[,c(14,17,18)]
+ov.focal<-ov[,c(14,3,16)]
 
-Rouvinen2<-function(dbhi, dbhj, distance)
-{
-  R2 = (dbhi/dbhj)*atan(dbhi/distance)
-  return(R2)
-}
-
-Rouvinen3<-function(heighti, distance)
-{
-  R3 = atan(heighti/distance)
-  return(R3)
-}
-
-Rouvinen4<-function(heighti, heightj, distance)
-{
-  R4 = (heighti/heightj)*atan(heighti/distance)
-  return(R4)
-}
-
-Rouvinen <- function(dbhi, dbhij, heighti, heightj, distance, type)
+big.df2<-filter(big.df,SITEid=="KI")
+big.ht1<-left_join(big.df2,ov.comp)
+big.ht2<-left_join(big.ht1, ov.focal)
+Rouvinen <- function(dbhi, dbhj, heighti, heightj, distance, type)
 {
   if (type == "R1"){
     Rouvinen = atan(dbhi/distance)
@@ -153,3 +131,76 @@ Rouvinen <- function(dbhi, dbhij, heighti, heightj, distance, type)
   }
   return(Rouvinen)
 }
+
+#test on subset of data
+big.ht2$R1<-Rouvinen(dbhi = big.ht2$comp.DBH, dbhj = big.ht2$DBH,
+                     heighti = big.ht2$comp.ht, heightj = big.ht2$focal.ht, 
+                     distance = big.ht2$distance, type = "R1")
+big.ht2$R2<-Rouvinen(dbhi = big.ht2$comp.DBH, dbhj = big.ht2$DBH,
+                     heighti = big.ht2$comp.ht, heightj = big.ht2$focal.ht, 
+                     distance = big.ht2$distance, type = "R2")
+big.ht2$R3<-Rouvinen(dbhi = big.ht2$comp.DBH, dbhj = big.ht2$DBH,
+                     heighti = big.ht2$comp.ht, heightj = big.ht2$focal.ht, 
+                     distance = big.ht2$distance, type = "R3")
+big.ht2$R4<-Rouvinen(dbhi = big.ht2$comp.DBH, dbhj = big.ht2$DBH,
+                     heighti = big.ht2$comp.ht, heightj = big.ht2$focal.ht, 
+                     distance = big.ht2$distance, type = "R4")
+
+#Lorimer
+
+lorimer<-function(dbhi, dbhj, distance)
+{
+  lorimer = (dbhi/dbhj)/distance
+  return(lorimer)
+}
+
+big.df$lorimer<-lorimer(dbhi = big.df$DBH, dbhj = big.df$comp.DBH,
+                        distance = big.df$distance)
+
+
+#Reineke - stand density index
+overstory.summary$SDI<-stand.density.index(tpa=overstory.summary$tpa, qmd = overstory.summary$qmd)
+
+##Mingling 
+
+mingling<-function(n, focal.spp, comp.spp)
+{
+  v<-ifelse(focal.spp==comp.spp,0 ,1)
+  mingling = (1/n)*sum(v)
+}
+
+#restructure dataset to try out the Mingling index (smaller version)
+smaller_dat<-filter(big.df,SITEid=="KI")
+
+species<-locs[,c(1:3,6)]
+species$competitor.tree<-species$TREE
+species$competitor.SPP<-species$SPP
+species_comp<-species[,c(1,2,5,6)]
+
+smaller_dat2<-left_join(smaller_dat,species_comp)
+
+trees_18<-filter(trees, YEAR==2018) #will probably need to change this method later
+trees_18$n<-1
+n_trees<-trees_18%>%
+  group_by(SITEid, PLOTid)%>%
+  summarise(n_trees = sum(n))
+
+smaller_dat3<-left_join(smaller_dat2,n_trees)
+
+
+#try Mingling
+smaller_dat3$v<-ifelse(smaller_dat3$SPP==smaller_dat3$competitor.SPP,0 ,1)
+
+smaller_dat3<-smaller_dat3%>%
+  drop_na(v)
+
+#something like this? need to account for repeat measurements over year, only thing that will change is number of trees in plot
+smaller_dat3$sum_v<-sum(smaller_dat3$v)
+smaller_dat3$mingling<-(1/smaller_dat3$n_trees)*smaller_dat3$sum_v
+
+#Bella - is the zone of influence just the crown area of the focal tree?
+bella <-function(overlap, ZO, dbhi, dbhj)
+{
+  bella = (ZO*dbhi)/(overlap*dbhj)
+}
+
