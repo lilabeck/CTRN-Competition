@@ -36,20 +36,37 @@ overstory.summary <- ov%>%
 ov$uid<-paste0(ov$SITEid,".",ov$PLOTid, ".", ov$YEAR)
 ov$filter<-paste0(ov$SITEid,".",ov$PLOTid)
 
-control<-filter(ov, filter=="AS.2"|filter=="DR.5"|filter=="GR.4"|filter=="HR.2"|filter=="KI.5"|filter=="LM.2"|filter=="LT.4"|
+#filter for just control plots
+ov<-filter(ov, filter=="AS.2"|filter=="DR.5"|filter=="GR.4"|filter=="HR.2"|filter=="KI.5"|filter=="LM.2"|filter=="LT.4"|
                   filter=="PA.5"|filter=="PE.1"|filter=="RC.7"|filter=="RR.3"|filter=="SA.1"|filter=="SC.1"|filter=="SR.1"|filter=="WB.4")
 
-#prep for heygi
-control$DBH.comp<-control$DBH #make a comp dbh variable
-new.df<-rename(new.df, TREE = focal.tree) #rename focal tree for join
-control$competitor.tree<-control$TREE 
-comp<-ov[,c(1,2,3,5,9,14)]#comp dataframe
-comp<-rename(comp, comp.DBH = DBH)
-comp<-rename(comp,comp.SPP = SPP)
-ov2<-ov[,c(1,2,3,5,9,15)] #focal tree df
+
+#make competition and focal tree distinction
+comp<-ov[,c(1,2,3,5,9,10,14)]#comp dataframe
+comp<-rename(comp, comp.DBH = DBH)%>%
+  rename(.,comp.spp = SPP)%>%
+  rename(.,comp.ht = ht.fit)%>%
+  rename(.,competitor.tree = TREE)
+ov2<-ov[,c(1,2,3,5,9,10,14)] #focal tree df
+ov2<-rename(ov2, focal.ht = ht.fit)
 ctrn_join<-left_join(new.df,ov2) 
 big.df<-left_join(ctrn_join,comp)
 
+#calculate crown overlap 
+big.df$MCW.focal<-MCW(SPP = big.df$SPP, DBH = big.df$DBH)
+big.df$MCW.comp<-MCW(SPP = big.df$comp.spp, DBH = big.df$comp.DBH) #calculate crown width
+big.df$CR.focal <- big.df$MCW.focal/2 #use crown width to estimate crown radius
+big.df$CR.comp <- big.df$MCW.comp/2
+
+big.df$CC.focal <- pi*(big.df$CR.focal^2)
+big.df$CC.comp <- pi*(big.df$CR.comp^2)
+
+big.df$overlap<-crown.overlap(crownradi = big.df$CR.comp,
+                              crownradj = big.df$CR.focal,
+                              distance = big.df$distance)
+
+
+#########Heygi#################
 heygi.list<-unique(big.df$uid) #make list of uid values
 
 results.heygi <- vector("list", length(heygi.list)) #make place for results to go
@@ -70,23 +87,13 @@ for (j in seq_along(heygi.list)) {
 heygi.df<-bind_rows(results.heygi)
 
 
-#try basal area larger
+###########BAL############
 ov$uid<-paste0(ov$SITEid,"-",ov$PLOTid)
 ov.tpa<-left_join(ov, overstory.summary)
 ov.tpa$BAL<-basal.area.larger(uid = ov.tpa$uid, dbh = ov.tpa$DBH, tpa = ov.tpa$tpa)
 
-#try glover and hool 
+#####Glover and Hool##############
 ov.tpa$hool<-glover.hool.index(DBH = ov.tpa$DBH, qmd = ov.tpa$qmd)
-
-#calculate crown overlap 
-big.df$MCW.focal<-MCW(SPP = big.df$SPP, DBH = big.df$DBH)
-big.df$MCW.comp<-MCW(SPP = big.df$comp.SPP, DBH = big.df$comp.DBH) #calculate crown width
-big.df$CR.focal <- big.df$MCW.focal/2 #use crown width to estimate crown radius
-big.df$CR.comp <- big.df$MCW.comp/2
-
-big.df$overlap<-crown.overlap(crownradi = big.df$CR.comp,
-                               crownradj = big.df$CR.focal,
-                               distance = big.df$distance)
 
 
 
@@ -99,7 +106,7 @@ smaller$overlap<-crown.overlap(crownradi = smaller$CR.comp,
                                crownradj = smaller$CR.focal,
                                distance = smaller$distance)
 
-#Rouvinens
+#Rouvinens#################
 
 #could add in defaults
 
@@ -146,7 +153,7 @@ big.ht2$R4<-Rouvinen(dbhi = big.ht2$comp.DBH, dbhj = big.ht2$DBH,
                      heighti = big.ht2$comp.ht, heightj = big.ht2$focal.ht, 
                      distance = big.ht2$distance, type = "R4")
 
-#Lorimer
+#Lorimer#######################
 
 lorimer<-function(dbhi, dbhj, distance)
 {
@@ -158,10 +165,10 @@ big.df$lorimer<-lorimer(dbhi = big.df$DBH, dbhj = big.df$comp.DBH,
                         distance = big.df$distance)
 
 
-#Reineke - stand density index
+#Reineke - stand density index##############
 overstory.summary$SDI<-stand.density.index(tpa=overstory.summary$tpa, qmd = overstory.summary$qmd)
 
-##Mingling 
+##Mingling###################
 
 mingling<-function(n, focal.spp, comp.spp)
 {
@@ -172,6 +179,7 @@ mingling<-function(n, focal.spp, comp.spp)
 #restructure dataset to try out the Mingling index (smaller version)
 smaller_dat<-filter(big.df,SITEid=="KI")
 
+
 species<-locs[,c(1:3,6)]
 species$competitor.tree<-species$TREE
 species$competitor.SPP<-species$SPP
@@ -179,16 +187,21 @@ species_comp<-species[,c(1,2,5,6)]
 
 smaller_dat2<-left_join(smaller_dat,species_comp)
 
-trees_18<-filter(trees, YEAR==2018) #will probably need to change this method later
-trees_18$n<-1
-n_trees<-trees_18%>%
-  group_by(SITEid, PLOTid)%>%
+
+#number of trees in the plots shouldn't change for control plots really just treatment
+trees$n<-1
+n_trees<-trees%>%
+  group_by(SITEid, PLOTid, YEAR)%>%
   summarise(n_trees = sum(n))
 
-smaller_dat3<-left_join(smaller_dat2,n_trees)
+#just need the plot and the site
+trees_2<-select(n_trees, "SITEid", "PLOTid", "n_trees")
+
+smaller_dat3<-left_join(smaller_dat2,trees_2)
 
 
 #try Mingling
+
 smaller_dat3$v<-ifelse(smaller_dat3$SPP==smaller_dat3$competitor.SPP,0 ,1)
 
 smaller_dat3<-smaller_dat3%>%
@@ -204,3 +217,25 @@ bella <-function(overlap, ZO, dbhi, dbhj)
   bella = (ZO*dbhi)/(overlap*dbhj)
 }
 
+
+#Brand competition index (height of comp./cover of competing species)/height of focal tree
+brand <- function(hb, ht, n, c)
+{
+  brand = ((hb*c)/n)/ht
+}
+
+#testing crown overlap (is it producing NaN for trees that aren't overlapping?)
+ov = (9.943203^2) * acos((24.760614^2 + 9.943203^2 - 9.957793^2)/(2 * 
+                                                                    24.760614 * 9.943203)) + (9.957793^2) * acos((24.760614^2 + 
+                                                                                                                    9.957793^2 - 9.943203^2)/(2 * 24.760614 * 9.957793)) - 
+  0.5 * sqrt((-24.760614 + 9.943203 + 9.957793) * (24.760614 + 
+                                                      9.943203 - 9.957793) * (24.760614 - 9.943203 + 
+                                                                                9.957793) * (24.760614 + 9.943203 + 9.957793))
+
+###Biging and Dobbertin
+big.and.dob<-function(CCi, CCj, distance)
+{
+  big.and.dob = (CCi/CCj)*(distance+1)
+}
+
+big.df$big.and.dob<-big.and.dob(CCi = big.df$CC.comp, big.df$CC.focal, distance = big.df$distance)
