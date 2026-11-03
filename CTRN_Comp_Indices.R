@@ -48,7 +48,8 @@ comp<-rename(comp, comp.DBH = DBH)%>%
   rename(.,comp.ht = ht.fit)%>%
   rename(.,competitor.tree = TREE)
 ov2<-ov[,c(1,2,3,5,9,10,14)] #focal tree df
-ov2<-rename(ov2, focal.ht = ht.fit)
+ov2<-rename(ov2, focal.ht = ht.fit)%>%
+  rename(., focal.tree = TREE)
 ctrn_join<-left_join(new.df,ov2) 
 big.df<-left_join(ctrn_join,comp)
 
@@ -217,12 +218,15 @@ bella <-function(overlap, ZO, dbhi, dbhj)
   bella = (ZO*dbhi)/(overlap*dbhj)
 }
 
+big.df$bella<-bella(overlap = big.df$overlap, ZO = big.df$CC.focal, dbhi = big.df$comp.DBH,
+                    dbhj = big.df$DBH)
 
 #Brand competition index (height of comp./cover of competing species)/height of focal tree
 brand <- function(hb, ht, n, c)
 {
   brand = ((hb*c)/n)/ht
 }
+
 
 #testing crown overlap (is it producing NaN for trees that aren't overlapping?)
 ov = (9.943203^2) * acos((24.760614^2 + 9.943203^2 - 9.957793^2)/(2 * 
