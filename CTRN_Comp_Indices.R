@@ -208,9 +208,11 @@ smaller_dat3$v<-ifelse(smaller_dat3$SPP==smaller_dat3$competitor.SPP,0 ,1)
 smaller_dat3<-smaller_dat3%>%
   drop_na(v)
 
+KI_yr9<-filter(smaller_dat3,uid=="KI.5.2009"&focal.tree==1)
+KI_yr9$n_trees<-224
 #something like this? need to account for repeat measurements over year, only thing that will change is number of trees in plot
-smaller_dat3$sum_v<-sum(smaller_dat3$v)
-smaller_dat3$mingling<-(1/smaller_dat3$n_trees)*smaller_dat3$sum_v
+KI_yr9$sum_v<-sum(KI_yr9$v)
+KI_yr9$mingling<-(1/224)*sum(KI_yr9$v)
 
 #Bella - is the zone of influence just the crown area of the focal tree?
 bella <-function(overlap, ZO, dbhi, dbhj)
@@ -228,14 +230,6 @@ brand <- function(hb, ht, n, c)
 }
 
 
-#testing crown overlap (is it producing NaN for trees that aren't overlapping?)
-ov = (9.943203^2) * acos((24.760614^2 + 9.943203^2 - 9.957793^2)/(2 * 
-                                                                    24.760614 * 9.943203)) + (9.957793^2) * acos((24.760614^2 + 
-                                                                                                                    9.957793^2 - 9.943203^2)/(2 * 24.760614 * 9.957793)) - 
-  0.5 * sqrt((-24.760614 + 9.943203 + 9.957793) * (24.760614 + 
-                                                      9.943203 - 9.957793) * (24.760614 - 9.943203 + 
-                                                                                9.957793) * (24.760614 + 9.943203 + 9.957793))
-
 ###Biging and Dobbertin
 big.and.dob<-function(CCi, CCj, distance)
 {
@@ -243,3 +237,50 @@ big.and.dob<-function(CCi, CCj, distance)
 }
 
 big.df$big.and.dob<-big.and.dob(CCi = big.df$CC.comp, big.df$CC.focal, distance = big.df$distance)
+
+##TDM#####
+#filter for unique uid, then filter for focal each focal tree, feed in dbh focal and vector of comp dbhs
+results <- big.df |>
+  dplyr::group_by(uid, focal.tree) |>
+  dplyr::summarise(
+    tdm = TDM(DBH[1], comp.DBH),
+    .groups = "drop"
+  )
+##SCI##
+comp_locs<-rename(locs, competitor.tree = TREE)%>%
+  rename(.,comp.X = X)%>%
+  rename(.,comp.Y = Y)
+
+comp_locs<-select(comp_locs, c(SITEid, PLOTid, competitor.tree, comp.X, comp.Y))
+
+focal_locs<-rename(locs, focal.tree = TREE)%>%
+  rename(.,focal.X = X)%>%
+  rename(.,focal.Y = Y)
+
+focal_locs<-select(focal_locs, c(SITEid, PLOTid, focal.tree, focal.X, focal.Y))
+
+
+together<-left_join(new.df, focal_locs)
+together2<-left_join(together, comp_locs)
+#need to convert azimuths
+
+azimuth <- function(focal_x, focal_y, competitor_x, competitor_y) {
+  dx <- competitor_x - focal_x
+  dy <- competitor_y - focal_y
+  
+  (atan2(dx, dy) * 180 / pi + 360) %% 360
+}
+
+azimuth(
+  focal_x = 10, focal_y = 20,
+  competitor_x = 15, competitor_y = 25
+)
+
+together2$azimuth<-azimuth(focal_x=together2$focal.X, focal_y=together2$focal.Y,
+                           competitor_x = together2$comp.X,competitor_y = together2$comp.Y)
+
+#MDI##
+
+#Canham et al.###
+
+##then group by species and calculate plot level averages##
