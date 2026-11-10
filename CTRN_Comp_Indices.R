@@ -246,6 +246,7 @@ results <- big.df |>
     tdm = TDM(DBH[1], comp.DBH),
     .groups = "drop"
   )
+
 ##SCI##
 comp_locs<-rename(locs, competitor.tree = TREE)%>%
   rename(.,comp.X = X)%>%
@@ -271,15 +272,35 @@ azimuth <- function(focal_x, focal_y, competitor_x, competitor_y) {
   (atan2(dx, dy) * 180 / pi + 360) %% 360
 }
 
-azimuth(
-  focal_x = 10, focal_y = 20,
-  competitor_x = 15, competitor_y = 25
-)
 
 together2$azimuth<-azimuth(focal_x=together2$focal.X, focal_y=together2$focal.Y,
                            competitor_x = together2$comp.X,competitor_y = together2$comp.Y)
 
+just_az<-select(together2, c(SITEid,PLOTid, focal.tree, competitor.tree, azimuth))
+
+big.df<-left_join(big.df, just_az)
+
+
+sci_by_plot <- big.df %>%
+  group_by(uid, focal.tree) %>%
+  summarise(
+    sci = SCI(distance, azimuth, comp.DBH),
+    .groups = "drop"
+  )
 #MDI##
+together2$angle<-atan2(together2$focal.X-together2$comp.X,together2$focal.Y-together2$comp.Y)*(180/pi)+360%%360
+
+together2$cos<-cos(together2$angle)^2
+together2$sin<-sin(together2$angle)^2
+
+MDI <- together2 |>
+  dplyr::group_by(SITEid, PLOTid, focal.tree) |>
+  dplyr::summarise(
+    sum_cos = sum(cos),
+    sum_sin = sum(sin),
+  )
+
+MDI$mdi<-sqrt(MDI$sum_cos+MDI$sum_sin)
 
 #Canham et al.###
 
