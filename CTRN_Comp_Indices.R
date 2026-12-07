@@ -170,49 +170,48 @@ big.df$lorimer<-lorimer(dbhi = big.df$DBH, dbhj = big.df$comp.DBH,
 overstory.summary$SDI<-stand.density.index(tpa=overstory.summary$tpa, qmd = overstory.summary$qmd)
 
 ##Mingling###################
-
-mingling<-function(n, focal.spp, comp.spp)
-{
-  v<-ifelse(focal.spp==comp.spp,0 ,1)
-  mingling = (1/n)*sum(v)
-}
-
+#make coefficient variable, group by focal tree, calculate 1/number of comp trees, multiply
 #restructure dataset to try out the Mingling index (smaller version)
-smaller_dat<-filter(big.df,SITEid=="KI")
-
 
 species<-locs[,c(1:3,6)]
 species$competitor.tree<-species$TREE
 species$competitor.SPP<-species$SPP
 species_comp<-species[,c(1,2,5,6)]
 
-smaller_dat2<-left_join(smaller_dat,species_comp)
+smaller_dat<-filter(big.df,SITEid=="KI")
+smallest_dat<-filter(smaller_dat, uid == "KI.5.2009")
+smallest_dat$comp.dum<-1
 
+smaller_sums<-smallest_dat%>%
+  group_by(focal.tree)%>%
+  summarise(n.comp.trees = sum(comp.dum))
 
-#number of trees in the plots shouldn't change for control plots really just treatment
-trees$n<-1
-n_trees<-trees%>%
-  group_by(SITEid, PLOTid, YEAR)%>%
-  summarise(n_trees = sum(n))
+KI_small<-left_join(smallest_dat, smaller_sums)
 
-#just need the plot and the site
-trees_2<-select(n_trees, "SITEid", "PLOTid", "n_trees")
+smaller_dat2<-left_join(KI_small,species_comp)
 
-smaller_dat3<-left_join(smaller_dat2,trees_2)
+smaller_dat2$v<-ifelse(smaller_dat2$SPP==smaller_dat2$competitor.SPP,0 ,1)
+one.tree<-filter(smaller_dat2, focal.tree == 1)
 
+mingling <-sum(one.tree$v)*(1/one.tree$n.comp.trees) #success
 
-#try Mingling
+#need to loop over uid, group by plot and sum dummy variable to get number of comp trees
+#then make sure to group by focal tree to sum v values
+ming.list<-unique(big.df$uid) #make list of uid values
 
-smaller_dat3$v<-ifelse(smaller_dat3$SPP==smaller_dat3$competitor.SPP,0 ,1)
+results.ming <- vector("list", length(ming.list))
+for (j in seq_along(ming.list)) {
+  
+  i <- ming.list[j]
+  
+  sub <- subset(big.df, uid == i) #subset dataset
+  
+  results.ming[[j]] <- sub %>%
+    group_by(focal.tree)%>%
+    summarise(n.comp.trees = sum(comp.dum))
+  
+}
 
-smaller_dat3<-smaller_dat3%>%
-  drop_na(v)
-
-KI_yr9<-filter(smaller_dat3,uid=="KI.5.2009"&focal.tree==1)
-KI_yr9$n_trees<-224
-#something like this? need to account for repeat measurements over year, only thing that will change is number of trees in plot
-KI_yr9$sum_v<-sum(KI_yr9$v)
-KI_yr9$mingling<-(1/224)*sum(KI_yr9$v)
 
 #Bella - is the zone of influence just the crown area of the focal tree?
 bella <-function(overlap, ZO, dbhi, dbhj)
@@ -287,11 +286,19 @@ sci_by_plot <- big.df %>%
     sci = SCI(distance, azimuth, comp.DBH),
     .groups = "drop"
   )
-#MDI##
-together2$angle<-atan2(together2$focal.X-together2$comp.X,together2$focal.Y-together2$comp.Y)*(180/pi)+360%%360
 
-together2$cos<-cos(together2$angle)^2
-together2$sin<-sin(together2$angle)^2
+#MDI##
+#gives angle in degrees not radians
+together2$angle<-(atan2(together2$focal.X-together2$comp.X,together2$focal.Y-together2$comp.Y)*(180/pi)+360)%%360
+
+#converts to radians
+together2$angle2<-together2$angle*pi/180
+
+together2$cos<-cos(together2$angle2)^2
+together2$sin<-sin(together2$angle2)^2
+
+test_set<-filter(together2,SITEid == "AS"&PLOTid==2&focal.tree==1)
+test_set$MDI <- sqrt(sum(cos(test_set$angle2))^2 + sum(sin(test_set$angle2))^2)
 
 MDI <- together2 |>
   dplyr::group_by(SITEid, PLOTid, focal.tree) |>
@@ -300,8 +307,31 @@ MDI <- together2 |>
     sum_sin = sum(sin),
   )
 
-MDI$mdi<-sqrt(MDI$sum_cos+MDI$sum_sin)
+MDI$mdi1<-MDI$sum_cos+MDI$sum_sin
+MDI$md2<-sqrt(MDI$mdi1)
 
+#test
+sa<-filter(together2, SITEid=="SA"&focal.tree==1)
+write.csv(sa, "~/Desktop/MDI_test.csv")
+
+#test
+d <- data.frame(
+  tree = c("B", "C", "D", "E"),
+  angle = c(0, 45, 90, 180)
+)
+
+a <- d$angle * pi / 180
+MDI <- sqrt(sum(cos(a))^2 + sum(sin(a))^2)
+
+MDI <- sqrt(sum(cos(-0.93))^2 + sum(sin(-0.93))^2)
 #Canham et al.###
+#define the likelihood function
+#R*(DBH^a)/(distance^b), using anneal function to optimize
 
-##then group by species and calculate plot level averages##
+likfunc = function(r,x1,a,x2,b,y){
+  g <- (r*(x1^a)/(x2^b))               
+  sum(dnorm(y,g,log=TRUE)) 
+}
+
+anneal(likfunc, )
+
