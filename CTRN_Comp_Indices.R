@@ -326,12 +326,60 @@ MDI <- sqrt(sum(cos(a))^2 + sum(sin(a))^2)
 MDI <- sqrt(sum(cos(-0.93))^2 + sum(sin(-0.93))^2)
 #Canham et al.###
 #define the likelihood function
-#R*(DBH^a)/(distance^b), using anneal function to optimize
+#R*(DBH^a)/(distance^b), using anneal function to optimize heygi
+PE$y<-PE$comp.DBH/PE$distance
+PE<-filter(PE, y<1)
+plot(PE$y)
+hist(PE$y)
+library(likelihood)
+likfunc = function(r,comp.DBH,a,distance,b){
+  (r*(comp.DBH^a)/(distance^b))               
+}
+par<-list(r = 1, a = 1, b = 1)
+var<-list(comp.DBH = "comp.DBH", distance = "distance")
+par_lo<-list(r = 0, a = 0, b = 0)
+par_hi<-list(r=1, a=1, b=1)
+var$x <- "y"
+var$shape1 <-"predicted"
+var$shape2<-"predicted"
+var$log<-TRUE
+results<-anneal(model = likfunc, par = par, var = var, source_data = PE,
+       par_lo = par_lo, par_hi = par_hi, pdf = dbeta, dep_var = "y",
+       max_iter = 20000)
+results$best_pars
 
-likfunc = function(r,x1,a,x2,b,y){
-  g <- (r*(x1^a)/(x2^b))               
-  sum(dnorm(y,g,log=TRUE)) 
+#test 2
+mean_model <- function(r, a, b, comp.DBH, distance) {
+  eta <- r * comp.DBH^a / distance^b
+  plogis(eta)  # keeps the mean strictly between 0 and 1
 }
 
-anneal(likfunc, )
+beta_from_mean <- function(x, mu, phi, log = FALSE) {
+  dbeta(x, shape1 = mu * phi, shape2 = (1 - mu) * phi, log = log)
+}
 
+par <- list(r = 1, a = 1, b = 1, phi = 2)
+
+var <- list(
+  comp.DBH = "comp.DBH",
+  distance = "distance",
+  x = "y",
+  mu = "predicted",
+  log = TRUE
+)
+
+par_lo <- list(r = 0, a = 0, b = 0, phi = 1e-6)
+par_hi <- list(r = 1, a = 1, b = 1, phi = 1000)
+
+results <- anneal(
+  model = mean_model,
+  par = par,
+  var = var,
+  source_data = PE,
+  par_lo = par_lo,
+  par_hi = par_hi,
+  pdf = beta_from_mean,
+  dep_var = "y",
+  max_iter = 1000
+)
+results$best_pars
