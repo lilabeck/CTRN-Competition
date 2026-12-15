@@ -173,30 +173,32 @@ overstory.summary$SDI<-stand.density.index(tpa=overstory.summary$tpa, qmd = over
 #make coefficient variable, group by focal tree, calculate 1/number of comp trees, multiply
 #restructure dataset to try out the Mingling index (smaller version)
 
-species<-locs[,c(1:3,6)]
-species$competitor.tree<-species$TREE
-species$competitor.SPP<-species$SPP
-species_comp<-species[,c(1,2,5,6)]
-
-smaller_dat<-filter(big.df,SITEid=="KI")
-smallest_dat<-filter(smaller_dat, uid == "KI.5.2009")
-smallest_dat$comp.dum<-1
-
-smaller_sums<-smallest_dat%>%
-  group_by(focal.tree)%>%
-  summarise(n.comp.trees = sum(comp.dum))
-
-KI_small<-left_join(smallest_dat, smaller_sums)
-
-smaller_dat2<-left_join(KI_small,species_comp)
-
-smaller_dat2$v<-ifelse(smaller_dat2$SPP==smaller_dat2$competitor.SPP,0 ,1)
-one.tree<-filter(smaller_dat2, focal.tree == 1)
-
-mingling <-sum(one.tree$v)*(1/one.tree$n.comp.trees) #success
+# species<-locs[,c(1:3,6)]
+# species$competitor.tree<-species$TREE
+# species$competitor.SPP<-species$SPP
+# species_comp<-species[,c(1,2,5,6)]
+# 
+# smaller_dat<-filter(big.df,SITEid=="KI")
+# smallest_dat<-filter(smaller_dat, uid == "KI.5.2009")
+# smallest_dat$comp.dum<-1
+# 
+# smaller_sums<-smallest_dat%>%
+#   group_by(focal.tree)%>%
+#   summarise(n.comp.trees = sum(comp.dum))
+# 
+# KI_small<-left_join(smallest_dat, smaller_sums)
+# 
+# smaller_dat2<-left_join(KI_small,species_comp)
+# 
+# smaller_dat2$v<-ifelse(smaller_dat2$SPP==smaller_dat2$competitor.SPP,0 ,1)
+# one.tree<-filter(smaller_dat2, focal.tree == 1)
+# 
+# mingling <-sum(one.tree$v)*(1/one.tree$n.comp.trees) #success
 
 #need to loop over uid, group by plot and sum dummy variable to get number of comp trees
 #then make sure to group by focal tree to sum v values
+#loop for prep
+big.df$comp.dum<-1
 ming.list<-unique(big.df$uid) #make list of uid values
 
 results.ming <- vector("list", length(ming.list))
@@ -207,11 +209,49 @@ for (j in seq_along(ming.list)) {
   sub <- subset(big.df, uid == i) #subset dataset
   
   results.ming[[j]] <- sub %>%
-    group_by(focal.tree)%>%
-    summarise(n.comp.trees = sum(comp.dum))
+    dplyr::group_by(focal.tree) %>%
+    dplyr::summarise(
+      n.comp.trees = sum(comp.dum, na.rm = TRUE),
+      .groups = "drop"
+    ) %>%
+    dplyr::mutate(uid = i)
   
 }
 
+ming.df<-bind_rows(results.ming)
+
+big.df2<-left_join(big.df, ming.df)
+
+big.df2$v<-ifelse(big.df2$SPP==big.df2$comp.spp,0 ,1)
+#loops to calculate the index
+uids <- unique(big.df2$uid)
+results <- list()
+k <- 1
+
+for (uid_value in uids) {
+  tree_ids <- unique(
+    big.df2$focal.tree[big.df2$uid == uid_value]
+  )
+  
+  for (tree_id in tree_ids) {
+    one.tree <- dplyr::filter(
+      big.df2,
+      uid == uid_value,
+      focal.tree == tree_id
+    )
+    
+    results[[k]] <- data.frame(
+      uid = uid_value,
+      focal.tree = tree_id,
+      mingling = sum(one.tree$v, na.rm = TRUE) /
+        one.tree$n.comp.trees[1]
+    )
+    
+    k <- k + 1
+  }
+}
+
+results <- dplyr::bind_rows(results)
 
 #Bella - is the zone of influence just the crown area of the focal tree?
 bella <-function(overlap, ZO, dbhi, dbhj)
@@ -335,6 +375,8 @@ library(likelihood)
 likfunc = function(r,comp.DBH,a,distance,b){
   (r*(comp.DBH^a)/(distance^b))               
 }
+
+
 par<-list(r = 1, a = 1, b = 1)
 var<-list(comp.DBH = "comp.DBH", distance = "distance")
 par_lo<-list(r = 0, a = 0, b = 0)
@@ -345,13 +387,13 @@ var$shape2<-"predicted"
 var$log<-TRUE
 results<-anneal(model = likfunc, par = par, var = var, source_data = PE,
        par_lo = par_lo, par_hi = par_hi, pdf = dbeta, dep_var = "y",
-       max_iter = 20000)
+       max_iter = 999)
 results$best_pars
 
 #test 2
 mean_model <- function(r, a, b, comp.DBH, distance) {
   eta <- r * comp.DBH^a / distance^b
-  plogis(eta)  # keeps the mean strictly between 0 and 1
+  plogis(eta) 
 }
 
 beta_from_mean <- function(x, mu, phi, log = FALSE) {
@@ -383,3 +425,40 @@ results <- anneal(
   max_iter = 1000
 )
 results$best_pars
+
+
+#test 3
+likfunc <- function(r, a, comp.DBH, distance) {
+  eta <- r * comp.DBH^a / distance
+  plogis(eta)  #this function keeps the estimated mean between 0 and 1, standard of the beta
+}
+
+shape1_fun <- function(predicted, phi) predicted * phi
+shape2_fun <- function(predicted, phi) (1 - predicted) * phi
+
+par <- list(r = 1, a = 1, phi = 10)
+
+var <- list(
+  comp.DBH = "comp.DBH",
+  distance = "distance",
+  x = "y",
+  shape1 = shape1_fun,
+  shape2 = shape2_fun,
+  phi = "phi",
+  log = TRUE
+)
+
+par_lo <- list(r = 0, a = 0, phi = 0.001)
+par_hi <- list(r = 1, a = 1, phi = 100)
+
+results <- anneal(
+  model = likfunc,
+  par = par,
+  var = var,
+  source_data = PE,
+  par_lo = par_lo,
+  par_hi = par_hi,
+  pdf = dbeta,
+  dep_var = "y",
+  max_iter = 999
+)
