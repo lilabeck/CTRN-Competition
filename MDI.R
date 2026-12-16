@@ -22,7 +22,6 @@ focal_locs<-rename(locs, focal.tree = TREE)%>%
 
 focal_locs<-select(focal_locs, c(SITEid, PLOTid, focal.tree, focal.X, focal.Y))
 
-
 together<-left_join(new.df, focal_locs)
 together2<-left_join(together, comp_locs)
 
@@ -32,22 +31,15 @@ together2$angle_deg <- (atan2(
   together2$comp.Y - together2$focal.Y   
 )) #DONT CONVERT TO DEGREES, sin and cos functions take angle in radians
 
-test_set<-filter(together2,SITEid == "SA"&PLOTid==1&focal.tree==1)
-test_set$MDI <- sqrt((cos(test_set$angle_deg))^2 + (sin(test_set$angle_deg))^2)
-
-test_set2<-filter(together2,SITEid == "AS")
-test_set3<-test_set2%>%
-  group_by(PLOTid, focal.tree)%>%
-  mutate(MDI = sqrt((cos(sum(test_set$angle_deg)))^2 + (sin(sum(test_set$angle_deg)))^2))
-
-#test again
 test_set3 <- together2 %>%
-  filter(SITEid == "AS") %>%
-  group_by(PLOTid, focal.tree) %>%
-  mutate(
-    MDI = sqrt(sum(cos(angle_deg))^2 + sum(sin(angle_deg))^2)) %>%
-  ungroup()
-#values way too large
+  filter(SITEid == "AS",focal.tree != competitor.tree) %>%
+  mutate(distance = sqrt((comp.X - focal.X)^2 + (comp.Y - focal.Y)^2)) %>%
+  group_by(SITEid, PLOTid, focal.tree) %>%
+  slice_min(order_by = distance, n = 4, with_ties = FALSE) %>%
+  summarise(n_neighbors = n(),
+    MDI = sqrt(sum(cos(angle_deg))^2 + sum(sin(angle_deg))^2),
+    .groups = "drop") %>%
+  filter(n_neighbors == 4)
 
 
 
