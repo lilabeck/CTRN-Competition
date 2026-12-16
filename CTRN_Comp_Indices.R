@@ -1,4 +1,4 @@
-#Generating crown competition factor for CTRN control plots
+#Generating competition indices for CTRN control plots
 
 #load in packages
 library(dplyr)
@@ -376,7 +376,7 @@ neighbors$bearing_deg <- geosphere::bearing(
   p2 = as.matrix(neighbors[, c("lon", "lat")])
 ) %% 360
 
-neighbors
+neighbors$deg_radians<-neighbors$bearing_deg*(pi/180)
 
 ###Another test
 test_set<-filter(together2,SITEid == "AS"&PLOTid==2&focal.tree==1)
