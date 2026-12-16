@@ -308,7 +308,7 @@ azimuth <- function(focal_x, focal_y, competitor_x, competitor_y) {
   dx <- competitor_x - focal_x
   dy <- competitor_y - focal_y
   
-  (atan2(dx, dy) * 180 / pi + 360) %% 360
+  (atan2(dx, dy) * 180 / pi + 360) %% 360 #gives angle in degrees
 }
 
 
@@ -328,42 +328,74 @@ sci_by_plot <- big.df %>%
   )
 
 #MDI##
-#gives angle in degrees not radians
-together2$angle<-(atan2(together2$focal.X-together2$comp.X,together2$focal.Y-together2$comp.Y)*(180/pi)+360)%%360
+#calculate angle
+together2$angle_deg <- (atan2(
+  together2$comp.X - together2$focal.X, 
+  together2$comp.Y - together2$focal.Y   
+)) #DONT CONVERT TO DEGREES, this should give angle in radians? sin and cos functions take angle in radians
 
-#converts to radians
-together2$angle2<-together2$angle*pi/180
+#test for one plot and focal tree
+test_set<-filter(together2,SITEid == "SA"&PLOTid==1&focal.tree==1)
 
-together2$cos<-cos(together2$angle2)^2
-together2$sin<-sin(together2$angle2)^2
+test_set$MDI <- sqrt((cos(sum(test_set$angle_deg)))^2 + (sin(sum(test_set$angle_deg)))^2)
 
+#break into parts
+test_set$cos<-cos(test_set$angle_deg)
+test_set$sin<-sin(test_set$angle_deg)
+
+test_set$sum_cos<-sum(test_set$cos)
+test_set$sum_sin<-sum(test_set$sin)
+
+test_set$square_cos<-test_set$cos^2
+test_set$square_sin<-test_set$sin^2
+
+test_set$test_mdi<-test_set$square_cos+test_set$square_sin
+
+test_set$MDI<-sqrt(test_set$square_cos+test_set$square_sin)
+
+MDI <- sqrt(
+  sum(cos(test_set$angle_deg))^2 +
+    sum(sin(test_set$angle_deg))^2
+)
+
+#try different way of estimating bearing
+
+
+
+#example
+
+focal <- c(-15.474540, 31.7274111)  
+
+neighbors <- data.frame(
+  lon = c(-15.4739, -15.4752),
+  lat = c(31.7280, 31.7269)
+)
+
+neighbors$bearing_deg <- geosphere::bearing(
+  p1 = matrix(focal, nrow = 1),
+  p2 = as.matrix(neighbors[, c("lon", "lat")])
+) %% 360
+
+neighbors
+
+###Another test
 test_set<-filter(together2,SITEid == "AS"&PLOTid==2&focal.tree==1)
-test_set$MDI <- sqrt(sum(cos(test_set$angle2))^2 + sum(sin(test_set$angle2))^2)
+test_set$MDI <- sqrt(sum(cos(test_set$angle_deg))^2 + sum(sin(test_set$angle_deg))^2)
 
-MDI <- together2 |>
-  dplyr::group_by(SITEid, PLOTid, focal.tree) |>
-  dplyr::summarise(
-    sum_cos = sum(cos),
-    sum_sin = sum(sin),
-  )
 
-MDI$mdi1<-MDI$sum_cos+MDI$sum_sin
-MDI$md2<-sqrt(MDI$mdi1)
 
-#test
-sa<-filter(together2, SITEid=="SA"&focal.tree==1)
-write.csv(sa, "~/Desktop/MDI_test.csv")
-
-#test
+#test with fake data
 d <- data.frame(
   tree = c("B", "C", "D", "E"),
   angle = c(0, 45, 90, 180)
 )
 
 a <- d$angle * pi / 180
+cos_a<-cos(a)
+
 MDI <- sqrt(sum(cos(a))^2 + sum(sin(a))^2)
 
-MDI <- sqrt(sum(cos(-0.93))^2 + sum(sin(-0.93))^2)
+MDI <- sqrt(sum(cos(0.18))^2 + sum(sin(0.18))^2)
 #Canham et al.###
 #define the likelihood function
 #R*(DBH^a)/(distance^b), using anneal function to optimize heygi
@@ -461,4 +493,199 @@ results <- anneal(
   pdf = dbeta,
   dep_var = "y",
   max_iter = 999
+)
+
+
+###canham local example#####
+trees <- data.frame(
+  tree = 1:6,
+  species = c("BF", "RS", "BF", "RS", "BF", "RS"),
+  dbh = c(25, 20, 15, 25, 18, 10),
+  x = c(0, 2, 0, -4, 3, -3.6),
+  y = c(0, 0, 3, 0, 4, -4.8),
+  BAI = c(7.55, 6.74, 5.45, 6.92, 8.47, 6.51)
+)
+
+# do BF first
+focal_BF <- trees[trees$species == "BF",]
+
+# Pair every focal BF with every tree in the plot
+pairs <- merge(
+  focal_BF,
+  trees,
+  by = NULL,
+  suffixes = c("_focal", "_neighbor")
+)
+
+# Remove each focal tree paired with itself
+pairs <- pairs[  pairs$tree_focal != pairs$tree_neighbor,]
+
+# Calculate distance
+pairs$distance <- sqrt(
+  (pairs$x_focal - pairs$x_neighbor)^2 +
+    (pairs$y_focal - pairs$y_neighbor)^2
+)
+
+# Calculate each neighbor's unweighted NCI contribution
+pairs$nci <-
+  pairs$dbh_neighbor^2 /
+  pairs$distance
+
+# Sort the long focal-neighbor table
+pairs <- pairs[order(pairs$tree_focal,pairs$tree_neighbor),]
+
+# View the focal-neighbor calculations
+pairs_view <- pairs[, c(
+  "tree_focal",
+  "tree_neighbor",
+  "species_neighbor",
+  "dbh_neighbor",
+  "distance",
+  "nci"
+)]
+
+# Sum neighbor contributions by focal tree and neighbor species
+species_nci <- aggregate(
+  nci ~
+    tree_focal +
+    species_neighbor,
+  data = pairs,
+  FUN = sum
+)
+
+# Convert to one row per focal tree
+nci_wide <- reshape(
+  species_nci,
+  idvar = "tree_focal",
+  timevar = "species_neighbor",
+  direction = "wide"
+)
+
+# Rename the NCI columns
+names(nci_wide) <- sub(
+  "nci",
+  "Z",
+  names(nci_wide),
+  fixed = TRUE
+)
+
+names(nci_wide)[
+  names(nci_wide) == "tree_focal"
+] <- "focal_tree"
+
+# Add focal-tree DBH and BAI
+model_data <- merge(
+  focal_BF[, c(
+    "tree",
+    "dbh",
+    "BAI"
+  )],
+  nci_wide,
+  by.x = "tree",
+  by.y = "focal_tree"
+)
+
+# Rename focal-tree columns
+names(model_data)[
+  names(model_data) == "tree"
+] <- "focal_tree"
+
+names(model_data)[
+  names(model_data) == "dbh"
+] <- "focal_dbh"
+
+# Sort final modeling data
+model_data <- model_data[
+  order(model_data$focal_tree),
+]
+
+# Save the BF focal-tree results from this plot
+plot1_data <- model_data
+
+# For this one-plot teaching example
+all_plots <- plot1_data
+
+# ============================================================
+# lambda_RS = 0.0
+# ============================================================
+all_plots$NCI_0 <-
+  all_plots$Z.BF +
+  0.0 * all_plots$Z.RS
+
+fit_0 <- lm(log(BAI) ~ NCI_0,data = all_plots)
+
+# ============================================================
+# lambda_RS = 0.5
+# ============================================================
+all_plots$NCI_05 <-
+  all_plots$Z.BF +
+  0.5 * all_plots$Z.RS
+
+fit_05 <- lm(log(BAI) ~ NCI_05,data = all_plots)
+
+# ============================================================
+# lambda_RS = 1.0
+# ============================================================
+all_plots$NCI_10 <-
+  all_plots$Z.BF +
+  1.0 * all_plots$Z.RS
+
+fit_10 <- lm(log(BAI) ~ NCI_10,data = all_plots)
+
+# ============================================================
+# lambda_RS = 1.5
+# ============================================================
+all_plots$NCI_15 <- all_plots$Z.BF +
+  1.5 * all_plots$Z.RS
+
+fit_15 <- lm(log(BAI) ~ NCI_15,data = all_plots)
+
+# ============================================================
+# lambda_RS = 2.0
+# ============================================================
+all_plots$NCI_20 <-
+  all_plots$Z.BF +
+  2.0 * all_plots$Z.RS
+
+fit_20 <- lm(log(BAI) ~ NCI_20,data = all_plots)
+
+# ============================================================
+# Compare the candidate lambda values
+# ============================================================
+profile <- data.frame(
+  lambda_RS = c(0.0,0.5,1.0,1.5,2.0),
+  C = c(
+    -coef(fit_0)[["NCI_0"]],
+    -coef(fit_05)[["NCI_05"]],
+    -coef(fit_10)[["NCI_10"]],
+    -coef(fit_15)[["NCI_15"]],
+    -coef(fit_20)[["NCI_20"]]
+  ),
+  RSS = c(
+    sum(residuals(fit_0)^2),
+    sum(residuals(fit_05)^2),
+    sum(residuals(fit_10)^2),
+    sum(residuals(fit_15)^2),
+    sum(residuals(fit_20)^2)
+  ),
+  logLik = c(
+    as.numeric(logLik(fit_0)),
+    as.numeric(logLik(fit_05)),
+    as.numeric(logLik(fit_10)),
+    as.numeric(logLik(fit_15)),
+    as.numeric(logLik(fit_20))
+  )
+)
+
+profile
+
+# Candidate with the largest log-likelihood
+best <- profile[
+  which.max(profile$logLik),
+]
+
+# Final species-specific lambda values
+lambda <- c(
+  BF = 1,
+  RS = best$lambda_RS
 )
